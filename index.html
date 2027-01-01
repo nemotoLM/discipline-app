@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="discipline">
+<meta name="theme-color" content="#2a5f8c">
+<link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
+<title>discipline</title>
+<style>
+:root{--bg:#f6f4f1;--card:#fff;--ink:#1a2230;--sub:#5f6875;--line:#dfe2e6;--main:#2a5f8c;--soft:#eaf1f7;--on:#fff;--warn:#a3400f}
+@media(prefers-color-scheme:dark){:root{--bg:#14181e;--card:#1e242c;--ink:#eef1f4;--sub:#a5aeb9;--line:#363e48;--main:#7fb2dc;--soft:#253646;--on:#10202e;--warn:#f0a070}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;padding-bottom:90px}
+main{max-width:480px;margin:0 auto;padding:12px}
+button,input,select{font:inherit;color:inherit}
+button{min-height:48px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:0 14px;cursor:pointer;touch-action:manipulation;white-space:nowrap;flex:none}
+button.grow{flex:1;white-space:normal}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--main);outline-offset:1px}
+input,select{font-size:16px;min-width:0;width:100%;min-height:48px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:0 12px}
+input[type=checkbox]{width:24px;min-height:24px;height:24px;flex:none}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.on{background:var(--main);color:var(--on);border-color:var(--main);font-weight:600}
+section{background:var(--card);border-radius:14px;padding:14px;margin-bottom:12px}
+h2{font-size:15px;margin:0 0 8px}
+.sub{color:var(--sub);font-size:13px}
+.row{display:flex;gap:8px;align-items:center;margin-top:8px}
+.grow{flex:1;min-width:0;text-align:left}
+.big{font-size:26px;font-weight:700}
+.week,.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:8px;text-align:center}
+.week span{padding:6px 0;border-radius:8px;background:var(--bg);font-size:13px}
+.cal button{min-height:40px;padding:0;border:0;font-size:14px;background:none}
+.week .d,.cal .d{background:var(--main);color:var(--on);font-weight:600}
+.cal .sel{outline:2px solid var(--ink);outline-offset:-2px}
+.cal button:disabled{color:var(--sub);opacity:.5;cursor:default}
+.focus{background:var(--soft);border-radius:10px;padding:10px 12px;margin-bottom:10px}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.link{border:0;background:none;color:var(--main);padding:0 6px}
+.err{color:var(--warn);font-size:14px;min-height:0}
+label{display:block;font-size:13px;color:var(--sub);margin-top:10px}
+.item{border-top:1px solid var(--line);padding:10px 0}
+#status{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom));text-align:center;font-size:14px}
+#status button{min-height:40px;margin-left:8px}
+svg text{fill:var(--sub);font-size:13px}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<div id="status" role="status" aria-live="polite"></div>
+<script>
+/*QR*/
+</script>
+<script>
+const Core = (/*CORE*/)();
+</script>
+<script>
+(function () {
+  const $app = document.getElementById('app'), $st = document.getElementById('status');
+  // h(タグ, 属性, 子…)。文字は必ずテキストとして入れる
+  function h(tag, a, ...kids) {
+    const svg = /^(svg|line|circle|text|polyline)$/.test(tag);
+    const e = svg ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag);
+    Object.entries(a || {}).forEach(([k, v]) => {
+      if (v == null || v === false) return;
+      if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v);
+      else if (k === 'value' || k === 'checked') e[k] = v;
+      else e.setAttribute(k, v === true ? '' : v);
+    });
+    kids.flat().forEach(c => { if (c != null && c !== false) e.append(c); });
+    return e;
+  }
+  // ---- 端末に置くもの（接続先・最後に読んだ記録・まだ送れていない操作） ----
+  const box = {
+    get: k => { try { return JSON.parse(localStorage.getItem('discipline-' + k) || 'null'); } catch (e) { return null; } },
+    set: (k, v) => { try { v == null ? localStorage.removeItem('discipline-' + k) : localStorage.setItem('discipline-' + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+  };
+  const okUrl = u => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u);
+  const pack = c => btoa(JSON.stringify(c)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  function unpack(s) { try { const c = JSON.parse(atob(s.replace(/-/g, '+').replace(/_/g, '/'))); return okUrl(c.u) && /^[0-9a-f]{64}$/.test(c.k) ? c : null; } catch (e) { return null; } }
+  const page = location.origin + location.pathname;
+  const fromLink = (location.hash.match(/^#c=([\w-]+)$/) || [])[1];
+  let conn = (fromLink && unpack(fromLink)) || box.get('conn');
+  if (conn) box.set('conn', conn);
+
+  // ログイン情報（Cookie）を送らない。どのアカウントが入っていても結果が変わらないようにするため
+  function api(fn, extra) {
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 30000);
+    return fetch(conn.u, { method: 'POST', credentials: 'omit', redirect: 'follow', signal: stop.signal, headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(Object.assign({ key: conn.k, fn: fn, page: page }, extra)) })
+      .then(x => x.json()).then(x => { if (!x.ok) throw Object.assign(new Error(x.error), { auth: x.auth }); return x; }).finally(() => clearTimeout(timer));
+  }
+
+  const pad = n => String(n).padStart(2, '0');
+  const today = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+  const md = s => Number(s.slice(5, 7)) + '/' + Number(s.slice(8));
+  const uid = p => p + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const UNIT = { reps: '回', minutes: '分', laps: '往復', kcal: 'kcal', kg: 'kg', check: '' };
+
+  let S = conn && box.get('state'), dash = new URLSearchParams(location.search).get('d') === 'practice' ? 'practice' : 'training', date = today(), month = date.slice(0, 7), view = 'home', edit = null, inst = null, err = '', loadedAt = 0, lastDay = date;
+
+  // ---- 保存: 画面を先に変え、裏でまとめて送る。送れなかった分は端末に残して送り直す ----
+  let queue = box.get('pending') || [], sending = false, failed = '', epoch = 0, kept = true;
+  const keep = () => { kept = box.set('pending', queue.length ? queue : null); box.set('state', S); };
+  function replay() { queue.forEach(x => { try { S[x.dash] = Core.apply(S[x.dash], x.op, new Date().toISOString()); } catch (e) { } }); }
+
+  function act(op, d) {
+    const k = d || dash;
+    try { const c = JSON.parse(JSON.stringify(S[k])); S[k] = Core.apply(c, op, new Date().toISOString()); }
+    catch (e) { err = e.message; render(); return false; }
+    err = ''; queue.push({ dash: k, op: op }); keep(); render(); flush(); return true;
+  }
+  function flush() {
+    if (sending || !queue.length) { status(); return; }
+    sending = true; failed = ''; status();
+    const batch = queue.slice();
+    api('save', { ops: batch }).then(x => {
+      sending = false; epoch++; queue = queue.slice(batch.length); keep();
+      if (x.rejected.length) { err = '保存できない内容がありました: ' + x.rejected[0].message; reload(); }
+      queue.length ? flush() : status('保存しました');
+    }, e => { sending = false; failed = e.auth === false ? 'auth' : 'net'; status(); });
+  }
+  function status(msg) {
+    $st.replaceChildren();
+    if (failed === 'auth') $st.append('接続キーが変わりました', h('button', { onclick: () => { view = 'connect'; render(); } }, 'つなぎ直す'));
+    else if (failed && queue.length) $st.append('まだ送れていません（' + queue.length + '件）。' + (kept ? 'この端末に残っています' : '画面を閉じないでください'), h('button', { onclick: flush }, 'もう一度送る'));
+    else if (failed) $st.append('最新の記録を読めませんでした', h('button', { onclick: reload }, 'もう一度読む'));
+    else if (sending || queue.length) $st.append('保存中…');
+    else $st.append(msg || (loadedAt ? '保存済み' : '最新の記録を確認中…'));
+  }
+  // 端末に残した記録をまず出し、裏で最新を読む
+  function reload() {
+    if (!conn) return; const at = epoch; failed = ''; if (S) status();
+    api('state').then(x => {
+      if (at !== epoch || sending) { setTimeout(reload, 500); return; }   // 読んでいる間に保存が進んだら読み直す
+      const first = !S; S = x.state; replay(); keep(); loadedAt = Date.now();
+      const typing = /^(INPUT|SELECT)$/.test((document.activeElement || {}).tagName || '');
+      if (first || (view === 'home' && !edit && !typing)) render(); else status();
+      if (queue.length) flush();
+    }, e => { failed = e.auth === false ? 'auth' : 'net'; if (S) status(); else { err = e.auth === false ? e.message : 'つながりませんでした。URL と電波を確かめてください（' + e.message + '）'; view = 'connect'; render(); } });
+  }
+  addEventListener('online', flush);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !S) return;
+    if (today() !== lastDay) { lastDay = date = today(); month = date.slice(0, 7); if (view === 'home') render(); }
+    if (queue.length) flush(); else if (Date.now() - loadedAt > 6e5) reload();
+  });
+
+  // ---- 記録 ----
+  const recs = (item, d) => Core.live(S[dash]).filter(r => r.item === item && r.date === (d || date));
+  function putOne(item, values) { return act({ type: 'rec.put', record: { id: date + '_' + item, date: date, item: item, values: values } }); }
+  function putTimed(item, values) {
+    const n = new Date();
+    return act({ type: 'rec.put', record: { id: date + '_' + item + '_' + pad(n.getHours()) + pad(n.getMinutes()) + pad(n.getSeconds()) + '_' + n.getMilliseconds(), date: date, item: item, values: values } });
+  }
+  const numOf = id => { const v = document.getElementById(id).value.replace(/[０-９．]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).trim(); return v === '' ? NaN : Number(v); };
+
+  function header() {
+    const go = k => () => { dash = k; view = 'home'; edit = null; err = ''; render(); };
+    return h('div', { class: 'tabs' }, ['training', 'practice'].map(k =>
+      h('button', { class: k === dash ? 'on' : '', 'aria-pressed': String(k === dash), onclick: go(k) }, k === 'training' ? '運動' : '楽器')));
+  }
+
+  function weekBox() {
+    const w = Core.week(S[dash], date), left = w.target - w.done;
+    return h('section', {},
+      h('div', { class: 'row', style: 'margin:0;justify-content:space-between' },
+        h('span', { class: 'big' }, w.done + ' / ' + w.target + '日'),
+        h('span', { class: 'sub' }, (w.start === Core.weekStart(today()) ? '今週' : md(w.start) + 'の週') + (left > 0 ? 'あと' + left + '日' : 'の目標を達成'))),
+      h('div', { class: 'week' }, ['月', '火', '水', '木', '金', '土', '日'].map((n, i) => {
+        const on = w.days.includes(Core.addDays(w.start, i));
+        return h('span', { class: on ? 'd' : '', 'aria-label': n + (on ? ' できた' : '') }, n);
+      })));
+  }
+
+  function entry() {
+    const d = S[dash], plan = Core.current(d), box = h('section', {});
+    box.append(h('div', { class: 'row', style: 'margin:0 0 6px;justify-content:space-between' },
+      h('button', { 'aria-label': '前の日', onclick: () => { date = Core.addDays(date, -1); month = date.slice(0, 7); edit = null; render(); } }, '‹'),
+      h('strong', {}, date === today() ? '今日 ' + md(date) : md(date) + ' の記録'),
+      h('button', { 'aria-label': '次の日', disabled: date >= today(), onclick: () => { date = Core.addDays(date, 1); month = date.slice(0, 7); edit = null; render(); } }, '›')));
+    const its = plan.items.map(p => ({ p: p, it: Core.itemOf(d, p.item) })).filter(x => x.it);
+    const timed = its.filter(x => x.it.parts[0] === 'minutes');
+    if (timed.length) box.append(...timedBox(timed, plan));
+    its.filter(x => x.it.parts[0] !== 'minutes' && x.it.parts[0] !== 'kg').forEach(({ p, it }) => {
+      const part = it.parts[0], r = recs(it.id)[0], v = r ? r.values[part] : p.target;
+      if (edit === it.id) {
+        const save = () => putNum(it.id, part, 'num');
+        box.append(h('div', { class: 'row' }, h('span', { class: 'grow' }, it.name),
+          h('input', { id: 'num', style: 'width:90px', inputmode: 'numeric', value: String(v || ''), 'aria-label': it.name + 'の' + UNIT[part], onkeydown: e => { if (e.key === 'Enter') save(); } }),
+          h('button', { class: 'on', onclick: save }, '入れる')));
+        return;
+      }
+      box.append(h('div', { class: 'row' },
+        h('button', { class: 'grow ' + (r ? 'on' : ''), 'aria-pressed': String(!!r), onclick: () => {
+          if (r) act({ type: 'rec.del', id: r.id });
+          else if (part === 'check') putOne(it.id, { check: true });
+          else if (p.target > 0) putOne(it.id, { [part]: p.target });
+          else { edit = it.id; render(); focusNum(); }
+        } }, (r ? '✓ ' : '') + it.name),
+        part !== 'check' && h('button', { 'aria-label': it.name + 'の数を直す', onclick: () => { edit = it.id; render(); focusNum(); } }, (v || '–') + UNIT[part])));
+    });
+    if (its.some(x => x.it.id === 'weight')) {
+      const r = recs('weight')[0];
+      box.append(h('label', { for: 'kg' }, '体重（測った日だけ）'), h('div', { class: 'row', style: 'margin-top:4px' },
+        h('input', { id: 'kg', inputmode: 'decimal', placeholder: 'kg', value: r ? String(r.values.kg) : '' }),
+        h('button', { onclick: () => { const v = numOf('kg'); if (!(v >= 20 && v <= 300)) { err = '体重を数字で入れてください'; render(); } else putOne('weight', { kg: Math.round(v * 10) / 10 }); } }, r ? '直す' : '入れる'),
+        r && h('button', { onclick: () => act({ type: 'rec.del', id: r.id }) }, '消す')));
+    }
+    box.append(h('div', { class: 'err', role: 'alert' }, err));
+    return box;
+  }
+  function focusNum() { const e = document.getElementById('num'); if (e) { e.focus(); e.select(); } }
+  function putNum(item, part, id) { const v = numOf(id); if (!(v > 0)) { err = '数字を入れてください'; render(); return; } edit = null; if (!putOne(item, { [part]: v })) edit = item; }
+
+  function timedBox(list, plan) {
+    let cur = list.find(x => x.it.id === inst) || list[0]; inst = cur.it.id;
+    const all = list.flatMap(x => recs(x.it.id).map(r => ({ r: r, n: x.it.name }))), sum = all.reduce((a, x) => a + (x.r.values.minutes || 0), 0);
+    const last = Core.live(S[dash]).filter(r => r.item === inst && r.values.note).sort((a, b) => a.updatedAt < b.updatedAt ? 1 : -1)[0];
+    const note = last ? last.values.note : (plan.songs || [])[0] || '';
+    const add = m => { if (!(m > 0)) { err = '分数を入れてください'; render(); return; } const s = document.getElementById('note').value.trim(); putTimed(inst, s ? { minutes: m, note: s } : { minutes: m }); };
+    return [
+      (cur.p.focus || cur.p.stage) && h('div', { class: 'focus' }, cur.p.focus && [h('div', { class: 'sub' }, '今週やること'), h('strong', {}, cur.p.focus)], cur.p.stage && h('div', { class: 'sub' }, '今の段階: ' + cur.p.stage)),
+      list.length > 1 && h('div', { class: 'tabs', style: 'margin:0' }, list.map(x => h('button', { class: x.it.id === inst ? 'on' : '', 'aria-pressed': String(x.it.id === inst), onclick: () => { inst = x.it.id; render(); } }, x.it.name))),
+      h('label', { for: 'note' }, '曲名や課題（任意）'), h('input', { id: 'note', maxlength: 100, value: note, list: 'songs' }),
+      h('datalist', { id: 'songs' }, (plan.songs || []).map(s => h('option', { value: s }))),
+      h('div', { class: 'three' }, (cur.it.buttons || [5, 15, 30]).map(m => h('button', { onclick: () => add(m) }, m + '分'))),
+      h('div', { class: 'row' }, h('input', { id: 'min', inputmode: 'numeric', placeholder: 'ほかの分数', 'aria-label': 'ほかの分数' }), h('button', { onclick: () => add(numOf('min')) }, '入れる')),
+      all.map(x => h('div', { class: 'row' }, h('span', { class: 'grow' }, x.n + ' ' + x.r.values.minutes + '分' + (x.r.values.note ? '・' + x.r.values.note : '')), h('button', { class: 'link', onclick: () => act({ type: 'rec.del', id: x.r.id }) }, '取り消す'))),
+      all.length > 1 && h('div', {}, '合計 ' + sum + '分'),
+    ].flat().filter(Boolean);
+  }
+
+  function calendar() {
+    const set = Core.doneSet(S[dash]), first = month + '-01', y = Number(month.slice(0, 4)), m = Number(month.slice(5));
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate(), cells = [];
+    for (let s = Core.weekStart(first); s < first; s = Core.addDays(s, 1)) cells.push(h('span'));
+    let n = 0;
+    for (let i = 1; i <= last; i++) {
+      const s = month + '-' + pad(i), on = !!set[s]; if (on) n++;
+      cells.push(h('button', { class: (on ? 'd ' : '') + (s === date ? 'sel' : ''), disabled: s > today(), 'aria-label': md(s) + (on ? ' できた' : ''), onclick: () => { date = s; edit = null; render(); scrollTo(0, 0); } }, String(i)));
+    }
+    const move = k => () => { month = new Date(Date.UTC(y, m - 1 + k, 1)).toISOString().slice(0, 7); render(); };
+    return h('section', {}, h('div', { class: 'row', style: 'margin:0;justify-content:space-between' },
+      h('button', { 'aria-label': '前の月', onclick: move(-1) }, '‹'), h('strong', {}, y + '年' + m + '月　' + n + '日できた'),
+      h('button', { 'aria-label': '次の月', disabled: month >= today().slice(0, 7), onclick: move(1) }, '›')),
+      h('div', { class: 'cal' }, ['月', '火', '水', '木', '金', '土', '日'].map(x => h('span', { class: 'sub' }, x)), cells),
+      h('div', { class: 'sub' }, '日付を押すと、その日の記録を入れられます'));
+  }
+
+  function weightBox() {
+    const d = S.training, ws = Core.live(d).filter(r => r.item === 'weight').sort((a, b) => a.date < b.date ? -1 : 1), goals = d.settings.goals, g = goals[goals.length - 1];
+    const box = h('section', {}, h('h2', {}, '体重'));
+    if (!ws.length && !g) { box.append(h('p', { class: 'sub' }, '体重を入れると、ここにグラフが出ます。目標は「計画を変える」で決めます')); return box; }
+    const last = ws[ws.length - 1];
+    if (last) box.append(h('div', {}, h('span', { class: 'big' }, last.values.kg + ' kg'), h('span', { class: 'sub' }, '　' + md(last.date) + 'に測定')));
+    if (last && g) {
+      const f = x => (x > 0 ? '+' : x < 0 ? '−' : '±') + Math.abs(x).toFixed(1), rest = last.values.kg - g.targetKg;
+      box.append(h('div', { class: 'sub' }, '開始から ' + f(last.values.kg - g.startKg) + ' kg　' + (rest > 0 ? '目標まであと ' + rest.toFixed(1) + ' kg' : '目標に届きました')));
+    }
+    const pts = ws.map(r => [r.date, r.values.kg]), t = s => Date.parse(s + 'T00:00:00Z');
+    const xs = pts.map(p => t(p[0])).concat(g ? [t(g.from), t(g.by)] : []), ys = pts.map(p => p[1]).concat(g ? [g.startKg, g.targetKg] : []);
+    let x0 = Math.min(...xs), x1 = Math.max(...xs); if (x1 === x0) { x0 -= 6048e5; x1 += 6048e5; }
+    const y0 = Math.floor(Math.min(...ys) - 1), y1 = Math.ceil(Math.max(...ys) + 1), W = 420, H = 190, L = 34, B = 24;
+    const X = v => L + 8 + (v - x0) / (x1 - x0) * (W - L - 24), Y = v => 10 + (y1 - v) / (y1 - y0) * (H - B - 14);
+    const tip = h('div', { class: 'sub', 'aria-live': 'polite' }, g ? '点は測った体重、点線は目標（' + md(g.by) + 'までに ' + g.targetKg + ' kg）' : '点は測った体重');
+    const svg = h('svg', { viewBox: '0 0 ' + W + ' ' + H, width: '100%', role: 'img', 'aria-label': '体重の推移。数値は下の一覧にあります' });
+    const step = Math.max(1, Math.ceil((y1 - y0) / 4));
+    for (let v = y0; v <= y1; v += step) svg.append(h('line', { x1: L, x2: W, y1: Y(v), y2: Y(v), stroke: 'var(--line)' }), h('text', { x: L - 6, y: Y(v) + 4, 'text-anchor': 'end' }, String(v)));
+    const day = v => md(new Date(v).toISOString().slice(0, 10));
+    svg.append(h('text', { x: L, y: H - 4 }, day(x0)), h('text', { x: W - 4, y: H - 4, 'text-anchor': 'end' }, day(x1)));
+    if (g) svg.append(h('line', { x1: X(t(g.from)), y1: Y(g.startKg), x2: X(t(g.by)), y2: Y(g.targetKg), stroke: 'var(--sub)', 'stroke-width': 2, 'stroke-dasharray': '6 5' }));
+    if (pts.length > 1) svg.append(h('polyline', { points: pts.map(p => X(t(p[0])) + ',' + Y(p[1])).join(' '), fill: 'none', stroke: 'var(--main)', 'stroke-width': 2 }));
+    pts.forEach(p => {
+      const show = () => { tip.textContent = p[0].replace(/-/g, '/') + '　' + p[1] + ' kg'; };
+      svg.append(h('circle', { cx: X(t(p[0])), cy: Y(p[1]), r: 5, fill: 'var(--main)', stroke: 'var(--card)', 'stroke-width': 2 }),
+        h('circle', { cx: X(t(p[0])), cy: Y(p[1]), r: 18, fill: 'transparent', onclick: show, onpointerenter: show }));
+    });
+    box.append(svg, tip);
+    if (ws.length) box.append(h('details', {}, h('summary', { class: 'sub' }, '数値の一覧'), ws.slice().reverse().map(r => h('div', { class: 'row', style: 'justify-content:space-between;margin-top:4px' }, h('span', {}, r.date.replace(/-/g, '/')), h('span', {}, r.values.kg + ' kg')))));
+    return box;
+  }
+
+  function achBox() {
+    const d = S[dash], list = d.achievements.slice().sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0), its = Core.current(d).items.map(p => Core.itemOf(d, p.item)).filter(i => i && i.countsDone && i.parts[0] !== 'check');
+    const add = () => { const e = document.getElementById('ach'); if (act({ type: 'ach.put', ach: { id: uid('a'), date: date, item: document.getElementById('achItem').value || null, text: e.value } })) render(); };
+    return h('section', {}, h('h2', {}, 'できるようになったこと'),
+      h('input', { id: 'ach', maxlength: 200, 'aria-label': 'できるようになったこと', placeholder: dash === 'training' ? '例: 腕立てが8回できた' : '例: 1周止まらずに弾けた' }),
+      h('div', { class: 'row' }, h('select', { id: 'achItem', 'aria-label': '種目' }, h('option', { value: '' }, '種目なし'), its.map(i => h('option', { value: i.id }, i.name))), h('button', { onclick: add }, '残す')),
+      list.map(a => { const it = a.item && Core.itemOf(d, a.item); return h('div', { class: 'row item' }, h('div', { class: 'grow' }, a.text, h('div', { class: 'sub' }, a.date.replace(/-/g, '/') + (it ? '・' + it.name : ''))), h('button', { class: 'link', 'aria-label': a.text + 'を消す', onclick: () => act({ type: 'ach.del', id: a.id }) }, '消す')); }));
+  }
+
+  // ---- 計画を変える ----
+  let draft = null;
+  function openPlan() {
+    const d = S[dash], p = Core.current(d);
+    const inPlan = id => p.items.find(x => x.item === id);
+    draft = {
+      days: p.weeklyTargetDays, songs: (p.songs || []).join('、'), reason: '',
+      items: d.settings.items.slice().sort((a, b) => { const f = x => { const i = p.items.findIndex(y => y.item === x.id); return i < 0 ? 99 : i; }; return f(a) - f(b); })
+        .map(i => { const q = inPlan(i.id) || p0(d, i.id); return { it: Object.assign({}, i), use: !!inPlan(i.id), target: q.target || '', focus: q.focus || '', stage: q.stage || '' }; }),
+    };
+    view = 'plan'; err = ''; render(); scrollTo(0, 0);
+  }
+  // 前に使っていた計画の目安を引き継ぐ
+  function p0(d, id) { const l = Core.sorted(d).reverse(); for (const p of l) { const q = p.items.find(x => x.item === id); if (q) return q; } return {}; }
+  const bind = (o, k, a) => h('input', Object.assign({ value: String(o[k]), oninput: e => { o[k] = e.target.value; } }, a || {}));
+
+  function planView() {
+    const d = S[dash], out = [h('button', { class: 'link', onclick: () => { view = 'home'; err = ''; render(); } }, '‹ 戻る')];
+    const box = h('section', {}, h('h2', {}, (dash === 'training' ? '運動' : '楽器') + 'の計画を変える'),
+      h('label', { for: 'days' }, '週の目標日数'), bind(draft, 'days', { id: 'days', inputmode: 'numeric' }),
+      h('div', { class: 'sub' }, '目標日数の変更は次の月曜から効きます。メニューはすぐ変わります'));
+    draft.items.forEach((x, i) => {
+      const part = x.it.parts[0], fixed = part === 'kg';
+      box.append(h('div', { class: 'item' },
+        h('div', { class: 'row', style: 'margin:0' }, h('input', { type: 'checkbox', checked: x.use, 'aria-label': x.it.name + 'を使う', onchange: e => { x.use = e.target.checked; render(); } }),
+          bind(x.it, 'name', { maxlength: 30, 'aria-label': '種目の名前' })),
+        x.use && !fixed && part !== 'check' && part !== 'minutes' && h('label', {}, '1回の目安（' + UNIT[part] + '）', bind(x, 'target', { inputmode: 'numeric' })),
+        x.use && part === 'minutes' && [h('label', {}, '今週やること', bind(x, 'focus', { maxlength: 100 })), h('label', {}, '今の段階', bind(x, 'stage', { maxlength: 100 }))]));
+    });
+    const nn = h('input', { id: 'newName', placeholder: '新しい種目の名前', maxlength: 30, 'aria-label': '新しい種目の名前' });
+    const np = h('select', { 'aria-label': '測り方' }, [['reps', '回数'], ['minutes', '分'], ['laps', '往復'], ['kcal', 'kcal'], ['check', 'やったかどうか']].map(o => h('option', { value: o[0] }, o[1])));
+    box.append(h('div', { class: 'item' }, nn, h('div', { class: 'row' }, np, h('button', { onclick: () => {
+      const n = nn.value.trim(); if (!n) { err = '種目の名前を入れてください'; render(); return; }
+      draft.items.push({ it: { id: uid('i'), name: n, parts: np.value === 'minutes' ? ['minutes', 'note'] : [np.value], countsDone: true }, use: true, target: '', focus: '', stage: '' }); err = ''; render();
+    } }, '種目を足す'))));
+    if (dash === 'practice') box.append(h('label', { for: 'songs2' }, '練習中の曲（「、」で区切る）'), bind(draft, 'songs', { id: 'songs2', maxlength: 300 }));
+    box.append(h('label', { for: 'why' }, '変えた理由（任意）'), bind(draft, 'reason', { id: 'why', maxlength: 200 }),
+      h('div', { class: 'err', role: 'alert' }, err),
+      h('button', { class: 'on', style: 'width:100%;margin-top:12px', onclick: savePlan }, 'この計画にする'));
+    out.push(box);
+    if (dash === 'training') out.push(goalBox());
+    out.push(notifyBox(), deviceBox(), h('section', {}, h('h2', {}, 'これまでの計画'), Core.sorted(d).reverse().map(p => h('div', { class: 'item' },
+      h('strong', {}, md(p.from) + '〜' + (p.to ? md(p.to) : '今')), h('span', {}, '　週' + p.weeklyTargetDays + '日'),
+      h('div', { class: 'sub' }, p.items.map(q => { const i = Core.itemOf(d, q.item); return i ? i.name + (q.target ? q.target + UNIT[i.parts[0]] : '') : ''; }).filter(Boolean).join('、')),
+      (p.songs || []).length > 0 && h('div', { class: 'sub' }, '曲: ' + p.songs.join('、')),
+      p.reason && h('div', { class: 'sub' }, '理由: ' + p.reason)))));
+    return out;
+  }
+  function savePlan() {
+    const bad = draft.items.find(x => !x.it.name.trim());
+    if (bad) { err = '名前が空の種目があります'; render(); return; }
+    const items = draft.items.filter(x => x.use).map(x => {
+      const o = { item: x.it.id }, t = Number(x.target);
+      if (t > 0) o.target = t; if (x.focus.trim()) o.focus = x.focus.trim(); if (x.stage.trim()) o.stage = x.stage.trim(); return o;
+    });
+    const ok = act({ type: 'plan.change', today: today(), items: draft.items.map(x => Object.assign(x.it, { name: x.it.name.trim() })),
+      plan: { id: uid('p'), weeklyTargetDays: Number(draft.days), items: items, songs: draft.songs.split(/[、,]/).map(s => s.trim()).filter(Boolean), reason: draft.reason.trim() } });
+    if (ok) { view = 'home'; render(); scrollTo(0, 0); }
+  }
+  function goalBox() {
+    const gs = S.training.settings.goals, g = gs[gs.length - 1] || {};
+    const f = (id, l, v, a) => [h('label', { for: id }, l), h('input', Object.assign({ id: id, value: v == null ? '' : String(v) }, a))];
+    return h('section', {}, h('h2', {}, '体重の目標'), f('gs', '開始の体重（kg）', g.startKg, { inputmode: 'decimal' }), f('gt', '目標の体重（kg）', g.targetKg, { inputmode: 'decimal' }),
+      f('gf', '開始日', g.from || today(), { type: 'date' }), f('gb', '期限', g.by, { type: 'date' }),
+      h('button', { style: 'width:100%;margin-top:12px', onclick: () => {
+        const v = id => document.getElementById(id).value;
+        if (act({ type: 'goal.put', goal: { id: uid('g'), from: v('gf'), by: v('gb'), startKg: numOf('gs'), targetKg: numOf('gt') } })) { view = 'home'; render(); }
+      } }, '目標を決める'));
+  }
+  function notifyBox() {
+    const n = S.training.settings.notify, c = h('input', { type: 'checkbox', checked: n.on, id: 'non' }), t = h('select', { 'aria-label': '通知の時刻' }, Array.from({ length: 24 }, (_, i) => h('option', { value: String(i) }, i + '時ごろ')));
+    t.value = String(n.hour);
+    return h('section', {}, h('h2', {}, '通知（運動・楽器で共通）'), h('div', { class: 'row' }, c, h('label', { for: 'non', style: 'margin:0;flex:1;color:inherit;font-size:16px' }, '記録がない夜に知らせる')),
+      h('div', { class: 'row' }, t, h('button', { onclick: () => act({ type: 'notify.set', on: c.checked, hour: Number(t.value) }, 'training') }, '変える')));
+  }
+
+  // ---- つなぐ ----
+  function connectView() {
+    const u = h('input', { id: 'cu', value: conn ? conn.u : '', placeholder: 'https://script.google.com/macros/s/…/exec', autocomplete: 'off' }), k = h('input', { id: 'ck', type: 'password', placeholder: '64文字の接続キー', autocomplete: 'off' });
+    return h('section', {}, h('h2', {}, 'つなぐ'), h('p', { class: 'sub' }, '最初の1回だけです。PC でつないだあと、スマホは QR コードで済みます'),
+      h('label', { for: 'cu' }, 'GAS の URL（末尾が /exec）'), u, h('label', { for: 'ck' }, '接続キー'), k, h('div', { class: 'err', role: 'alert' }, err),
+      h('button', { class: 'on', style: 'width:100%;margin-top:12px', onclick: () => {
+        const c = { u: u.value.trim(), k: k.value.trim().toLowerCase() };
+        if (!okUrl(c.u)) { err = 'URL の形が違います。末尾が /exec のものを貼ってください'; render(); return; }
+        if (!/^[0-9a-f]{64}$/.test(c.k)) { err = '接続キーは64文字です'; render(); return; }
+        conn = c; box.set('conn', c); err = ''; view = 'home'; if (!S) render(); reload(); if (S) render();
+      } }, 'つなぐ'));
+  }
+  function deviceBox() {
+    const area = h('div'), show = () => {
+      const q = qrcode(0, 'M'); q.addData(page + '#c=' + pack(conn)); q.make();
+      area.replaceChildren(h('img', { src: q.createDataURL(5, 20), alt: 'スマホをつなぐ QR コード', style: 'width:100%;max-width:300px;display:block;margin:10px auto' }), h('div', { class: 'sub' }, 'スマホのカメラで読み取り、開いた画面で「ホーム画面に追加」をします。このコードがあれば誰でも記録を見られるので、人に見せないでください'));
+    };
+    let sure = false;
+    const off = h('button', { onclick: () => {
+      if (!sure) { sure = true; off.textContent = queue.length ? '送っていない記録も消えます。外す' : '本当に外す'; return; }
+      ['conn', 'state', 'pending'].forEach(x => box.set(x, null)); history.replaceState(null, '', page); location.reload();
+    } }, 'この端末の接続を外す');
+    return h('section', {}, h('h2', {}, '端末'), h('div', { class: 'row' }, h('button', { class: 'grow', onclick: show }, 'スマホをつなぐ QR を出す')), area, h('div', { class: 'row' }, off));
+  }
+
+  function render() {
+    if (view === 'connect' || !conn) { $app.replaceChildren(connectView()); $st.replaceChildren(); return; }
+    if (!S) { $app.replaceChildren(h('section', {}, h('p', {}, '記録を読んでいます…（最初の1回だけ数秒かかります）'))); $st.replaceChildren(); return; }
+    const kids = view === 'plan' ? planView() : [weekBox(), entry(), calendar(), dash === 'training' && weightBox(), achBox(), h('button', { style: 'width:100%', onclick: openPlan }, '計画を変える')];
+    $app.replaceChildren(header(), ...kids.filter(Boolean)); status();
+  }
+  if (S) replay();
+  render(); if (conn) reload();
+  if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker.register('sw.js').catch(() => { });
+})();
+</script>
+</body>
+</html>
